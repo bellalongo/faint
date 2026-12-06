@@ -224,3 +224,11 @@ __marimo__/
 
 # ADDED BY ME
 ls_cutouts
+preprocessing.ipynb
+project/tdefinder/alerce_cache
+project/tdefinder/data
+project/tdefinder/data/alerce_stamps
+*.csv
+*.fits
+*.png
+*.jpg
