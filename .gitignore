@@ -238,3 +238,4 @@ plots
 old
 docs/alerce_cache
 docs/data
+*.DS_Store
