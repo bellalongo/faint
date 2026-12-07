@@ -233,3 +233,4 @@ project/tdefinder/data/alerce_stamps
 *.png
 *.jpg
 project/tdefinder/preprocessing.ipynb
+project/tdefinder/plots
