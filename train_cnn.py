@@ -108,14 +108,17 @@ def flare_metrics(files, half=2):
     return snr, contrast
 
 
-def to_input(X, band, blank_half=None):
-    """asinh of the sigma-normalized stamp; optional blanked centre; plus a constant band channel."""
+def to_input(X, band, blank_half=None, ref=None):
+    """asinh of the sigma-normalized stamp; optional blanked centre; plus a constant band channel.
+    With `ref` (the unmodified template in the same flux units) the input has 3 channels: stamp, template, band."""
     x = np.arcsinh(X).astype(np.float32)
     if blank_half is not None:
         h, w = x.shape[1:]
         cy, cx = h // 2, w // 2
         x[:, cy - blank_half:cy + blank_half + 1, cx - blank_half:cx + blank_half + 1] = 0.0
     ch = np.broadcast_to(band[:, None, None], x.shape).astype(np.float32)
+    if ref is not None:
+        return np.stack([x, np.arcsinh(ref).astype(np.float32), ch], axis=1)
     return np.stack([x, ch], axis=1)
 
 
@@ -127,15 +130,16 @@ def _torch():
     return torch, nn, F
 
 
-def make_net(p_drop=0.0):
-    """Same layout as GalaxyCNN in the class notebooks (features + head); 2 input channels, logit output."""
+def make_net(p_drop=0.0, in_ch=2):
+    """Same layout as GalaxyCNN in the class notebooks (features + head); 2 input channels (3 with the template
+    channel), logit output."""
     torch, nn, F = _torch()
 
     class StampCNN(nn.Module):
         def __init__(self, p_drop=0.0):
             super().__init__()
             self.features = nn.Sequential(
-                nn.Conv2d(2, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),      # 63 -> 31
+                nn.Conv2d(in_ch, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),      # 63 -> 31
                 nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),     # 31 -> 15
                 nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(),
                 nn.AdaptiveAvgPool2d(1), nn.Flatten())                           # global average pool
@@ -206,7 +210,7 @@ def train_predict(Xtr, ytr, gtr, Xte, epochs=150, seed=0, patience=15, val_frac=
     sd = X[i_tr].std(dim=(0, 2, 3), keepdim=True).clamp_min(1e-6)       # a constant band channel has std 0
     Xn = (X - mu) / sd
     torch.manual_seed(seed)
-    model = make_net(p_drop)
+    model = make_net(p_drop, in_ch=Xtr.shape[1])
     hist, best = fit(model, Xn, Y, i_tr, i_va, epochs=epochs, patience=patience, seed=seed + 1)
     model.eval()
     with torch.no_grad():
@@ -336,7 +340,7 @@ def run(man, smooth=0.0, degrade=True, mask_half=12, folds=5, epochs=150, seeds=
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         fig, axes = plt.subplots(1, 2, figsize=(9, 3.8))
-        for ax, key, xl, inv in ((axes[0], "recall", "difference magnitude of the flare (fainter to the right)", True),
+        for ax, key, xl, inv in ((axes[0], "recall", "difference magnitude of the flare (brighter to the right)", True),
                                  (axes[1], "recall_snr", "flare S/N in the difference stamp (aperture)", False)):
             for label, r in res["runs"].items():
                 if len(r[key]):
@@ -374,11 +378,19 @@ def _completeness_mag(mag, hit, level=0.5, width=0.5):
 
 
 def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, seeds=1, patience=15,
-               mask_half=12, out_png=None, verbose=True, seed=0):
+               mask_half=12, out_png=None, verbose=True, seed=0, template_channel=False, gain_jitter=0.0):
     """Train on  template (class 0)  vs  the same template + an injected point source (class 1); never on real
     science stamps.  Held-out hosts give (a) recall vs the injected magnitude (the detection-limit curve) and
     (b) the score of the REAL science stamps, which must follow the same recall-vs-S/N curve if the injected
-    sources look like real flares."""
+    sources look like real flares.
+
+    template_channel=True adds the UNMODIFIED (deep) template of each alert as a second image channel, in the same
+    flux units as the noise-matched stamp (learned difference imaging).  Class 0 is then the degraded template + the
+    template, class 1 the degraded template + a source + the template; the real science stamps get their own
+    template.  The injected recall is then a bound for a perfectly registered, flux-matched, PSF-matched template;
+    real alerts also differ from their template in seeing and flux scale, which the injections do not include.
+    gain_jitter multiplies the template channel of every injected-class row by (1 + N(0, gain_jitter)), a model of an
+    imperfect flux scale between the two images (the real science stamps are never jittered)."""
     import inject_psf as ip
     from sklearn.model_selection import GroupKFold
     from scipy.stats import spearmanr
@@ -394,7 +406,15 @@ def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, s
           and all(inj["tmp_inj"][i] is not None for inj in injs)]
     if len(ok) < 10:
         raise RuntimeError("too few usable alerts")
-    X, kind, alert, mag, snr, band = [], [], [], [], [], []
+    X, kind, alert, mag, snr, band, R = [], [], [], [], [], [], []
+    sig_t = matched[3]                      # the unmodified template in the flux units of the matched stamp (used as the
+    ref_a = []                              # second CNN channel when template_channel is on, and always by the
+    for i in ok:                            # stamp-minus-template baseline below)
+        raw = np.asarray(stamps[i]["tmp"], float)
+        med = np.nanmedian(raw[nm.background_mask(raw, mask_half)])
+        ref_a.append(np.nan_to_num((raw - med) / sig_t[i], nan=0.0))
+    ref_a = np.array(ref_a, dtype=np.float32)
+    rj = np.random.default_rng(seed + 99)
     real_snr = np.array([ip.diff_stats(stamps[i]["diff"], mask_half)[2] for i in ok])
     real_mag = np.array([stamps[i]["diff_mag"] for i in ok])
     host = np.array([stamps[i]["name"] for i in ok])
@@ -403,10 +423,15 @@ def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, s
         for j in range(n_inject):
             X.append(np.nan_to_num(tmp_m[i], nan=0.0)); kind.append(0); alert.append(a); mag.append(np.nan); snr.append(np.nan); band.append(bnd[a])
             X.append(injs[j]["tmp_inj"][i].astype(np.float32)); kind.append(1); alert.append(a); mag.append(draws[j][i]); snr.append(injs[j]["snr"][i]); band.append(bnd[a])
+            if template_channel:
+                R.append(ref_a[a] * np.float32(1.0 + rj.normal(0.0, gain_jitter)))
+                R.append(ref_a[a] * np.float32(1.0 + rj.normal(0.0, gain_jitter)))
         X.append(np.nan_to_num(sci_m[i], nan=0.0)); kind.append(2); alert.append(a); mag.append(real_mag[a]); snr.append(real_snr[a]); band.append(bnd[a])
+        if template_channel:
+            R.append(ref_a[a])
     X = np.array(X, dtype=np.float32)
     kind, alert, mag, snr, band = map(np.array, (kind, alert, mag, snr, band))
-    inp = to_input(X, band.astype(np.float32))
+    inp = to_input(X, band.astype(np.float32), ref=np.array(R, dtype=np.float32) if template_channel else None)
     y = (kind >= 1).astype(int)
     score = np.zeros(len(kind))
     fold_of = np.zeros(len(kind), int)
@@ -422,7 +447,8 @@ def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, s
     auc_inj = sc.auc_score(np.r_[score[tm], score[ij]], np.r_[np.zeros(tm.sum()), np.ones(ij.sum())])
     auc_real = sc.auc_score(np.r_[score[tm], score[rl]], np.r_[np.zeros(tm.sum()), np.ones(rl.sum())])
     hit_inj, hit_real = score[ij] > thr, score[rl] > thr
-    res = dict(auc_inj=auc_inj, auc_real=auc_real, thr=thr, validation=val, n_alerts=len(ok), n_hosts=len(set(host)))
+    res = dict(auc_inj=auc_inj, auc_real=auc_real, thr=thr, validation=val, n_alerts=len(ok), n_hosts=len(set(host)),
+               template_channel=template_channel, gain_jitter=gain_jitter)
     # recall vs injected magnitude, per band and overall
     mi, bi = mag[ij], band[ij]
     edges = np.arange(np.floor(mi.min() * 2) / 2, mi.max() + 0.5, 0.5)
@@ -431,7 +457,7 @@ def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, s
         m = (mi >= lo) & (mi < hi)
         if m.sum() >= 8:
             r_ = hit_inj[m].mean()
-            tab.append(dict(mag=mi[m].mean(), n=int(m.sum()), recall=r_, err=np.sqrt(r_ * (1 - r_) / m.sum()),
+            tab.append(dict(lo=lo, hi=hi, mag=mi[m].mean(), n=int(m.sum()), recall=r_, err=np.sqrt(r_ * (1 - r_) / m.sum()),
                             g=hit_inj[m & (bi == 0)].mean() if (m & (bi == 0)).sum() >= 5 else np.nan,
                             r=hit_inj[m & (bi == 1)].mean() if (m & (bi == 1)).sum() >= 5 else np.nan))
     res["recall_mag"] = pd.DataFrame(tab)
@@ -467,25 +493,73 @@ def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, s
             r1 = hit_real[m].mean()
             rr.append(dict(mag=float(np.median(rm[m])), n=int(m.sum()), recall=r1, err=np.sqrt(r1 * (1 - r1) / m.sum())))
     res["recall_real_mag"] = pd.DataFrame(rr)
-    res["data"] = dict(score=score, kind=kind, alert=alert, mag=mag, snr=snr, host=host, band=band)
+    # ---- no-learning baselines on exactly the same rows (same templates = same false-positive threshold logic):
+    #   central flux of the single stamp, and the classical difference-imaging statistic (stamp minus the template, central
+    #   5x5 mean) with a relative flux-scale error between the two images of 0, 3 and 10%.  The error is drawn per row for
+    #   the template and injected rows (like --gain-jitter); the real science stamps carry their own real mismatch.
+    c0, hb = X.shape[-1] // 2, CENTRE_BOX // 2
+    cen = lambda A: A[:, c0 - hb:c0 + hb + 1, c0 - hb:c0 + hb + 1].mean(axis=(1, 2))
+    base = {"central flux, one stamp": cen(X)}
+    rb = np.random.default_rng(seed + 7)
+    for gj in (0.0, 0.03, 0.10):
+        e = rb.normal(0.0, gj, len(X)).astype(np.float32)
+        e[rl] = 0.0
+        base[f"stamp - template, {int(round(gj * 100))}% flux-scale error"] = cen(X - (1.0 + e)[:, None, None] * ref_a[alert])
+    bl = {}
+    for nme, sb in base.items():
+        tb = np.quantile(sb[tm], 0.90)
+        hb_inj, hb_real = sb[ij] > tb, sb[rl] > tb
+        bl[nme] = dict(
+            auc_inj=sc.auc_score(np.r_[sb[tm], sb[ij]], np.r_[np.zeros(tm.sum()), np.ones(ij.sum())]),
+            auc_real=sc.auc_score(np.r_[sb[tm], sb[rl]], np.r_[np.zeros(tm.sum()), np.ones(rl.sum())]),
+            rec_mag=[hb_inj[(mi >= r_["lo"]) & (mi < r_["hi"])].mean() for _, r_ in res["recall_mag"].iterrows()],
+            rec_snr_real=[hb_real[(sr >= r_["lo"]) & (sr <= r_["hi"])].mean() for _, r_ in res["recall_snr"].iterrows()],
+            rec_snr_inj=[hb_inj[(snr[ij] >= r_["lo"]) & (snr[ij] <= r_["hi"])].mean() if ((snr[ij] >= r_["lo"]) & (snr[ij] <= r_["hi"])).sum() >= 5 else np.nan
+                         for _, r_ in res["recall_snr"].iterrows()])
+    res["baselines"] = bl
+    res["data"] = dict(score=score, kind=kind, alert=alert, mag=mag, snr=snr, host=host, band=band, base=base)
     if verbose:
         print(f"\n{len(ok)} alerts from {len(set(host))} hosts; trained ONLY on template vs template + injected source "
               f"(magnitudes {mag_lo:g} to {mag_hi:g}); {k}-fold split by host\n")
+        if template_channel:
+            print(f"TEMPLATE CHANNEL ON: the network also sees the unmodified template of each alert (gain jitter {gain_jitter:g}). The injected "
+                  "recall below is therefore a bound\nfor a perfectly registered, flux-matched, PSF-matched reference; it is not the single-stamp "
+                  "detection limit and it must not be compared with it\nas if it were the same experiment.\n")
         print(f"held-out injected sources vs templates: AUC {auc_inj:.2f}")
         print(f"threshold at 10% false positives on the held-out templates; recall of injected sources, by magnitude:")
         for _, r_ in res["recall_mag"].iterrows():
             g_, rb = ("  g %.2f" % r_["g"]) if np.isfinite(r_["g"]) else "", ("  r %.2f" % r_["r"]) if np.isfinite(r_["r"]) else ""
             print(f"    mag {r_['mag']:5.2f}   n={int(r_['n']):4d}   recall {r_['recall']:.2f} +- {r_['err']:.2f}{g_}{rb}")
         print(f"  50% recall at mag {res['mag50']:.2f}  (g band {res['mag50_g']:.2f}, r band {res['mag50_r']:.2f})")
+        names = list(bl)
+        print("\nBASELINES with no learning, same stamps, recall of injected sources at 10% false positives, by magnitude:")
+        print("    mag     CNN    " + "  ".join(f"[{k + 1}]" for k in range(len(names))))
+        for j, (_, r_) in enumerate(res["recall_mag"].iterrows()):
+            print(f"    {r_['mag']:5.2f}   {r_['recall']:.2f}   " + "  ".join(f"{bl[n_]['rec_mag'][j]:.2f}" for n_ in names))
+        for k, n_ in enumerate(names):
+            print(f"    [{k + 1}] {n_}:  injected AUC {bl[n_]['auc_inj']:.2f}, real science stamps vs templates AUC {bl[n_]['auc_real']:.2f}")
+        print(f"    CNN: injected AUC {auc_inj:.2f}, real {auc_real:.2f}")
+        print("  Reading: [1] is what ONE stamp gives with no learning; if the CNN is not clearly above it, the limit is the scatter of the nucleus, not\n"
+              "  the network. [2]-[4] add the template (difference imaging, central 5x5 flux): [2] is the ideal case, [3] and [4] show how fast a small\n"
+              "  flux-scale error between the two images (it scales with the nucleus brightness) erodes it. A single-stamp detector is useful where\n"
+              "  there is no template, or where the subtraction is no better than [3] or [4].")
         print("\nREAL alert flares scored by the same networks (never trained on):")
         print(f"  AUC of real science stamps vs templates {auc_real:.2f};  rank correlation of the score with the flare S/N {res['rho_real']:+.2f}")
         print("  recall by flare S/N in the DIFF stamp:  real flares  |  injected sources in the same S/N range")
         for _, r_ in res["recall_snr"].iterrows():
             inj = "  n/a" if not np.isfinite(r_["inj"]) else f"{r_['inj']:.2f}"
             print(f"    S/N {r_['lo']:5.1f} to {r_['hi']:5.1f}   real {r_['real']:.2f} +- {r_['err_real']:.2f} (n={int(r_['n_real'])})   injected {inj} (n={int(r_['n_inj'])})")
+        print("  the same real alerts scored by the no-learning baselines [1]-[4] (real recall by S/N bin; injected in brackets):")
+        for k, n_ in enumerate(names):
+            print(f"    [{k + 1}] " + "   ".join(f"{a:.2f} ({b:.2f})" for a, b in zip(bl[n_]["rec_snr_real"], bl[n_]["rec_snr_inj"])))
         print("  real flares by difference magnitude (brightest first):")
         for _, r_ in res["recall_real_mag"].sort_values("mag").iterrows():
             print(f"    diff_mag about {r_['mag']:.2f}   n={int(r_['n']):3d}   recall {r_['recall']:.2f} +- {r_['err']:.2f}")
+        if template_channel:
+            print("\nTEMPLATE MODE reading: class 0 has an exactly zero difference apart from noise, and the injected sources sit on a "
+                  "perfectly matched\nreference. Real alerts also differ from their template in seeing and in flux scale (the zero points), "
+                  "so a real flare can look brighter\nor fainter to this network than an injected one of the same S/N; the real-vs-injected "
+                  "rows above measure how much that matters.")
         if res["consistent"] is not None:
             if res["consistent"]:
                 print("\nThe real flares are recovered about as often as injected sources of the same S/N: the injected sources look like "
@@ -508,7 +582,7 @@ def run_inject(man, mag_lo=18.5, mag_hi=22.5, n_inject=1, folds=5, epochs=150, s
             axes[0].errorbar(tr_["mag"], tr_["recall"], yerr=tr_["err"], marker="s", color="k", ls="none", capsize=2, label="real flares")
         axes[0].axhline(0.10, color="k", ls="--", lw=0.8)
         axes[0].invert_xaxis()
-        axes[0].set_xlabel("flare difference magnitude (fainter to the right)"); axes[0].set_ylabel("recall at 10% false positives")
+        axes[0].set_xlabel("flare difference magnitude (brighter to the right)"); axes[0].set_ylabel("recall at 10% false positives")
         axes[0].set_ylim(0, 1.02); axes[0].legend(fontsize=7)
         t2 = res["recall_snr"]
         if len(t2):
@@ -538,6 +612,10 @@ def main():
     ap.add_argument("--mag-lo", type=float, default=18.5, help="brightest injected magnitude")
     ap.add_argument("--mag-hi", type=float, default=22.5, help="faintest injected magnitude")
     ap.add_argument("--n-inject", type=int, default=1, help="injected copies per alert in the training set")
+    ap.add_argument("--template-channel", action="store_true",
+                    help="(with --inject) give the network the unmodified template as a second image channel (learned difference imaging)")
+    ap.add_argument("--gain-jitter", type=float, default=0.0,
+                    help="(with --template-channel) random relative flux-scale error of the template channel in training, e.g. 0.02")
     a = ap.parse_args()
     try:
         import torch  # noqa: F401
@@ -547,12 +625,16 @@ def main():
     if "file" not in man.columns or "name" not in man.columns:
         sys.exit("manifest needs columns 'name' and 'file' (use the manifest written by alerce_stamps.py)")
     if a.inject:
-        png = a.png if a.png != "cnn_recall.png" else "cnn_inject.png"
-        res = run_inject(man, a.mag_lo, a.mag_hi, a.n_inject, a.folds, a.epochs, a.seeds, a.patience, a.mask_half, png)
+        png = a.png if a.png != "cnn_recall.png" else ("cnn_inject_template.png" if a.template_channel else "cnn_inject.png")
+        res = run_inject(man, a.mag_lo, a.mag_hi, a.n_inject, a.folds, a.epochs, a.seeds, a.patience, a.mask_half, png,
+                         template_channel=a.template_channel, gain_jitter=a.gain_jitter)
         if a.scores:
             d = res["data"]
-            pd.DataFrame(dict(kind=np.array(["template", "injected", "real_science"])[d["kind"]], alert=d["alert"], host=d["host"][d["alert"]],
-                              mag=d["mag"], snr=d["snr"], score=d["score"])).to_csv(a.scores, index=False)
+            out = pd.DataFrame(dict(kind=np.array(["template", "injected", "real_science"])[d["kind"]], alert=d["alert"], host=d["host"][d["alert"]],
+                                    mag=d["mag"], snr=d["snr"], score=d["score"]))
+            for k_, v_ in enumerate(d["base"].values()):
+                out[f"base{k_ + 1}"] = v_
+            out.to_csv(a.scores, index=False)
             print(f"wrote {a.scores}")
         print(f"wrote {png}")
         return

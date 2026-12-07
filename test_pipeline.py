@@ -468,6 +468,53 @@ def test_inject():
     print("inject ok")
 
 
+def test_inject_template():
+    """Template channel: on registered, flux-matched synthetic stamps the injected sources must be recovered much
+    better with the template than from the single stamp, and a flux-scale error (gain jitter) must cost sensitivity."""
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        print("inject template test skipped (no PyTorch)")
+        return
+    import tempfile as _tf
+    import alerce_stamps as ast
+    import inject_psf as ip
+    import train_cnn as tc
+    from scipy.ndimage import uniform_filter
+
+    ZP, FWHM, BETA = 25.0, 3.2, 3.0
+    r = np.random.default_rng(0)
+    alpha = FWHM / (2 * np.sqrt(2 ** (1 / BETA) - 1))
+    tmp_dir, rows = Path(_tf.mkdtemp()), []
+    yy, xx = np.mgrid[-31:32, -31:32]
+    for t in range(20):
+        hw = r.uniform(3, 6)
+        host = r.uniform(2, 6) * np.exp(-(xx ** 2 + yy ** 2) / (2 * hw ** 2)) + 10 ** r.uniform(0.3, 1.6) * np.exp(-(xx ** 2 + yy ** 2) / (2 * 1.4 ** 2))
+        for k in range(6):
+            sig, mag = r.uniform(0.8, 1.4), r.uniform(18.8, 20.6)
+            src = 10 ** (0.4 * (ZP - mag)) * ip.moffat_image((63, 63), 31 + r.normal(0, 0.4), 31 + r.normal(0, 0.4), alpha * r.uniform(0.9, 1.15), BETA)
+            sci = r.normal(0, sig, (63, 63)) + host + src
+            tm = uniform_filter(r.normal(0, 1, (63, 63)), 2) * sig * 0.8 + host
+            fn = tmp_dir / f"t{t}_{k}.fits"
+            ast.write_stamp_file(fn, [sci, tm, sci - tm], dict(target=f"T{t}"))
+            rows.append(dict(name=f"T{t}", file=str(fn), filtercode="zr" if k % 2 else "zg", diff_mag=mag))
+    man = pd.DataFrame(rows)
+    single = tc.run_inject(man, mag_lo=19.0, mag_hi=22.0, epochs=150, verbose=False)
+    templ = tc.run_inject(man, mag_lo=19.0, mag_hi=22.0, epochs=150, verbose=False, template_channel=True)
+    jit = tc.run_inject(man, mag_lo=19.0, mag_hi=22.0, epochs=150, verbose=False, template_channel=True, gain_jitter=0.10)
+    print(f"inject template: injected AUC single stamp {single['auc_inj']:.2f}, with template {templ['auc_inj']:.2f}, "
+          f"with template + 10% gain jitter {jit['auc_inj']:.2f}; real stamps vs templates AUC {single['auc_real']:.2f} / {templ['auc_real']:.2f} / {jit['auc_real']:.2f}")
+    assert templ["auc_inj"] > single["auc_inj"] + 0.05, (single["auc_inj"], templ["auc_inj"])
+    assert jit["auc_inj"] < templ["auc_inj"] - 0.02, (templ["auc_inj"], jit["auc_inj"])
+    assert templ["template_channel"] is True and single["template_channel"] is False
+    # no-learning baselines: stamp minus template must beat the single-stamp central flux, and a flux-scale error must cost
+    bk = list(single["baselines"])
+    ba = {k: v["auc_inj"] for k, v in single["baselines"].items()}
+    print("inject template, baselines (injected AUC): " + ", ".join(f"{k} {v:.2f}" for k, v in ba.items()))
+    assert ba[bk[1]] > ba[bk[0]] + 0.03 and ba[bk[1]] > ba[bk[3]] + 0.03, ba
+    print("inject template ok")
+
+
 if __name__ == "__main__":
     test_drizzle()
     test_downloader()
@@ -478,3 +525,4 @@ if __name__ == "__main__":
     test_shortcut_check()
     test_train_cnn()
     test_inject()
+    test_inject_template()
