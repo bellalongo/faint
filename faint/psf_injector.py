@@ -15,8 +15,8 @@ from .stamp_data import StampData
 STACK_HALF = 10  # Half-width in pixels of the stack of flares that gives the PSF (21 x 21 pixels)
 APERTURE_RADIUS = 4.0  # Radius in pixels of the aperture that sets the flux scale
 SNR_MIN = 8.0  # A flare must be this bright (S/N) in the difference stamp to shape the PSF
-CENTROID_HALF = 3  # Half-width in pixels of the box in which the centre of a flare is measured
-MAX_OFFSET = 2  # Flares whose centre is more than this many pixels from the stamp centre are not used for the PSF
+CENTROID_HALF = 3  # Half-width in pixels of the box in which the center of a flare is measured
+MAX_OFFSET = 2  # Flares whose center is more than this many pixels from the stamp center are not used for the PSF
 MIN_FLARES = 5  # Fewest flares needed to build the PSF (also the fewest per band before all bands are used)
 ZERO_POINT_SNR_MIN = 5  # A flare must be this bright (S/N) to be used for the zero point
 MIN_ZERO_POINTS = 3  # More than this many alerts are needed to report the scatter of the zero point
@@ -25,7 +25,7 @@ BOX_NOISE_FACTOR = 5.0  # Square root of the 25 pixels of the 5x5 box, the noise
 OVERSAMPLE = 5  # Sub-pixels per pixel side when a Moffat profile is integrated over pixels
 FIT_OVERSAMPLE = 3  # The same, but while the Moffat profile is fitted (faster)
 FIT_MAX_EVAL = 4000  # Most function evaluations of the Moffat fit
-FIT_CENTRE_RANGE = 3  # The fitted centre may move this many pixels from the middle of the stack
+FIT_center_RANGE = 3  # The fitted center may move this many pixels from the middle of the stack
 ALPHA_RANGE = (0.5, 8.0)  # Allowed range of the Moffat width alpha in pixels
 BETA_RANGE = (1.2, 10.0)  # Allowed range of the Moffat slope beta
 WIDTH_FACTOR_RANGE = (0.7, 1.6)  # An injected source is never narrower or wider than this factor times the stack width
@@ -44,7 +44,7 @@ class PSFInjector(object):
         This class injects synthetic point sources (flares) of KNOWN brightness into the TEMPLATE
         stamps of the ALeRCE alerts.
         Why: a science stamp and a template stamp differ in depth, noise spectrum and (maybe)
-        seeing, and a CNN finds those differences (the blanked-centre control scored 0.73 on 125
+        seeing, and a CNN finds those differences (the blanked-center control scored 0.73 on 125
         hosts). If instead
             class 0 = a template stamp                          (host + quiescent nucleus, NO flare)
             class 1 = the SAME template stamp + a point source  (host + quiescent nucleus + synthetic flare)
@@ -55,7 +55,7 @@ class PSFInjector(object):
         not "an accreting source is present".
         How:
             PSF: an empirical Moffat profile per band, fitted to the stack of the real flares in
-            the DIFF stamps (alerts with a bright flare; each stamp is re-centred on its measured
+            the DIFF stamps (alerts with a bright flare; each stamp is re-centerd on its measured
             centroid before stacking). A 63x63 stamp has too few stars for an ePSF per image, so
             the width of each injected source is the stack width times a factor drawn from the
             measured spread of the real flares' widths, and its position offset from the nucleus is
@@ -86,7 +86,7 @@ class PSFInjector(object):
             zp (dict): Per band, the zero point
             zp_scatter (dict): Per band, the robust scatter of the zero point
             width_ratio (ndarray): Widths of the real flares divided by the median width
-            offsets (ndarray): Measured centre offsets (x, y) of the real flares in pixels
+            offsets (ndarray): Measured center offsets (x, y) of the real flares in pixels
             shape (tuple): Shape of a stamp
             diagnostics (dict): The measurements of every alert (rows) and those used for the PSF (good)
             validation (dict): The numbers of the validation
@@ -134,7 +134,7 @@ class PSFInjector(object):
             Returns:
                 float: The sum, NaN pixels count as zero
         """
-        # The centre of the stamp, where the source is
+        # The center of the stamp, where the source is
         ny, nx = image.shape
         cy, cx = ny // 2, nx // 2
 
@@ -147,8 +147,8 @@ class PSFInjector(object):
             pi alpha^2 / (beta - 1)).
             Arguments:
                 shape (tuple): Shape of the image
-                x0 (float): x position of the centre in pixels
-                y0 (float): y position of the centre in pixels
+                x0 (float): x position of the center in pixels
+                y0 (float): y position of the center in pixels
                 alpha (float): Width of the profile in pixels
                 beta (float): Slope of the wings
                 oversample (int): Sub-pixels per pixel side used for the integration
@@ -276,7 +276,7 @@ class PSFInjector(object):
 
     def build_model(self):
         """
-            Fits the PSF, the zero point, and the distributions of the widths and the centre offsets
+            Fits the PSF, the zero point, and the distributions of the widths and the center offsets
             from the real flares in the DIFF stamps, and prints them.
             Raises:
                 ValueError: If there are no stamps, or too few flares are bright enough
@@ -287,21 +287,21 @@ class PSFInjector(object):
         if not self.stamps:
             raise ValueError("There are no stamps: run load_stamps() first, and check the table")
 
-        # The centre of the stamps
+        # The center of the stamps
         self.shape = self.stamps[0]['sci'].shape
         cy, cx = self.shape[0] // 2, self.shape[1] // 2
 
-        # Measure every flare: background, S/N, centre and width
+        # Measure every flare: background, S/N, center and width
         rows = [self._measure_flare(r) for r in self.stamps]
 
-        # The flares that are bright and well centred enough to shape the PSF
+        # The flares that are bright and well centerd enough to shape the PSF
         good = [x for x in rows if np.isfinite(x['snr']) and x['snr'] >= self.snr_min
                 and abs(x['ox']) < MAX_OFFSET and abs(x['oy']) < MAX_OFFSET]
         if len(good) < MIN_FLARES:
             raise ValueError(f"only {len(good)} flares with S/N >= {self.snr_min} in the DIFF stamps: cannot build a PSF "
                              "(lower snr_min or download more alerts)")
 
-        # The spread of the widths and the centre offsets of the real flares, which the injected sources copy
+        # The spread of the widths and the center offsets of the real flares, which the injected sources copy
         median_width = np.median([x['width'] for x in good])
         ratios = [x['width'] / median_width for x in good if np.isfinite(x['width'])]
         offsets = [(x['ox'], x['oy']) for x in good]
@@ -364,7 +364,7 @@ class PSFInjector(object):
 
     def source(self, mag, band, rng, shape=None, width=None, offset=None):
         """
-            Makes the flux image of one injected source. Its width and its offset from the centre are
+            Makes the flux image of one injected source. Its width and its offset from the center are
             drawn from the measured spreads of the real flares, unless they are given.
             Arguments:
                 mag (float): Magnitude of the source
@@ -372,7 +372,7 @@ class PSFInjector(object):
                 rng (Generator): Random number generator
                 shape (tuple): Shape of the image (default: the stamp shape)
                 width (float): Width of the source as a factor of the stack width (default: drawn)
-                offset (tuple): Offset (x, y) of the source from the centre in pixels (default: drawn)
+                offset (tuple): Offset (x, y) of the source from the center in pixels (default: drawn)
             Returns:
                 ndarray: The image of the source in raw count units
         """
@@ -403,7 +403,7 @@ class PSFInjector(object):
             Returns:
                 float: The fraction
         """
-        # A source at the centre with the stack width
+        # A source at the center with the stack width
         psf = self.psf[self._band(band)]
         ny, nx = self.shape
         image = self.moffat_image(self.shape, nx // 2, ny // 2, psf['alpha'], psf['beta'])
@@ -564,28 +564,28 @@ class PSFInjector(object):
             Returns:
                 float: The mean
         """
-        # The centre of the stamp
+        # The center of the stamp
         ny, nx = image.shape
 
         return float(np.nanmean(image[ny // 2 - BOX_HALF:ny // 2 + BOX_HALF + 1, nx // 2 - BOX_HALF:nx // 2 + BOX_HALF + 1]))
 
     def _measure_flare(self, record):
         """
-            Measures the flare in the difference stamp of one alert: background, S/N, centre and width.
+            Measures the flare in the difference stamp of one alert: background, S/N, center and width.
             Arguments:
                 record (dict): One alert from self.stamps
             Returns:
-                dict: rec (the alert), med and sig (background), snr, ox and oy (centre offset in
+                dict: rec (the alert), med and sig (background), snr, ox and oy (center offset in
                       pixels), width (rms radius in pixels) and d (the background-subtracted stamp)
         """
-        # The centre of the stamp
+        # The center of the stamp
         cy, cx = self.shape[0] // 2, self.shape[1] // 2
 
         # Background-subtracted difference stamp, NaN pixels set to zero
         median, sigma, snr = self.diff_stats(record['diff'])
         d = np.nan_to_num(record['diff'] - median, nan=0.0)
 
-        # Centroid of the positive light in a small box around the centre
+        # Centroid of the positive light in a small box around the center
         box = d[cy - CENTROID_HALF:cy + CENTROID_HALF + 1, cx - CENTROID_HALF:cx + CENTROID_HALF + 1]
         positive = np.clip(box, 0, None)
         if positive.sum() > 0:
@@ -599,19 +599,19 @@ class PSFInjector(object):
 
     def _stack_flares(self, flares):
         """
-            Stacks the flares into one profile: each is shifted to put its centre in the middle,
+            Stacks the flares into one profile: each is shifted to put its center in the middle,
             cut out, normalized to unit sum, and the median over the flares is taken.
             Arguments:
                 flares (list): Measurements made by _measure_flare
             Returns:
                 ndarray: The stacked profile, shape (2 * STACK_HALF + 1, 2 * STACK_HALF + 1)
         """
-        # The centre of the stamp
+        # The center of the stamp
         cy, cx = self.shape[0] // 2, self.shape[1] // 2
 
         stack = []
         for x in flares:
-            # Shift the flare to the centre and cut out the stack region
+            # Shift the flare to the center and cut out the stack region
             image = nd_shift(x['d'], (-x['oy'], -x['ox']), order=1, mode='nearest')
             cut = image[cy - STACK_HALF:cy + STACK_HALF + 1, cx - STACK_HALF:cx + STACK_HALF + 1]
 
@@ -641,15 +641,15 @@ class PSFInjector(object):
 
         # Starting values and bounds of amplitude, x, y, alpha, beta
         p0 = [max(stack.sum(), 1e-3), cx, cy, 2.0, 3.0]
-        lower = [0.0, cx - FIT_CENTRE_RANGE, cy - FIT_CENTRE_RANGE, ALPHA_RANGE[0], BETA_RANGE[0]]
-        upper = [np.inf, cx + FIT_CENTRE_RANGE, cy + FIT_CENTRE_RANGE, ALPHA_RANGE[1], BETA_RANGE[1]]
+        lower = [0.0, cx - FIT_center_RANGE, cy - FIT_center_RANGE, ALPHA_RANGE[0], BETA_RANGE[0]]
+        upper = [np.inf, cx + FIT_center_RANGE, cy + FIT_center_RANGE, ALPHA_RANGE[1], BETA_RANGE[1]]
         p, _ = curve_fit(model, None, stack.ravel(), p0=p0, bounds=(lower, upper), maxfev=FIT_MAX_EVAL)
 
         return dict(amp=p[0], alpha=p[3], beta=p[4])
 
     def _encircled(self, alpha, beta, radius):
         """
-            Computes the fraction of a unit-flux Moffat profile inside a radius of its centre
+            Computes the fraction of a unit-flux Moffat profile inside a radius of its center
             (numerically, on a grid the size of a stamp).
             Arguments:
                 alpha (float): Width of the profile in pixels
@@ -658,11 +658,11 @@ class PSFInjector(object):
             Returns:
                 float: The fraction of the flux inside the radius
         """
-        # The profile, centred in the stamp
+        # The profile, centerd in the stamp
         ny, nx = self.shape
         image = self.moffat_image(self.shape, (nx - 1) / 2.0, (ny - 1) / 2.0, alpha, beta)
 
-        # Distance of every pixel from the centre
+        # Distance of every pixel from the center
         yy, xx = np.mgrid[0:ny, 0:nx]
         distance = np.hypot(xx - (nx - 1) / 2.0, yy - (ny - 1) / 2.0)
 

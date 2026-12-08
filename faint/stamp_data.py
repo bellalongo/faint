@@ -78,7 +78,7 @@ class StampData(object):
     def to_input(X, band, blank_half=None, ref=None):
         """
             Makes the input of the CNN: the asinh of the sigma-normalized stamp, optionally with a
-            blanked centre, and a constant band channel. With ref (the unmodified template in the
+            blanked center, and a constant band channel. With ref (the unmodified template in the
             same flux units) the input has three channels: stamp, template, band.
             Arguments:
                 X (ndarray): Normalized stamps, shape (N, height, width)
@@ -91,7 +91,7 @@ class StampData(object):
         # The asinh keeps faint noise linear and tames the bright nucleus
         x = np.arcsinh(X).astype(np.float32)
 
-        # Blank the centre, this is the control that tests whether the CNN uses the nucleus
+        # Blank the center, this is the control that tests whether the CNN uses the nucleus
         if blank_half is not None:
             h, w = x.shape[1:]
             cy, cx = h // 2, w // 2
@@ -269,7 +269,7 @@ class StampData(object):
             Returns:
                 tuple: (flux, noise) Background-subtracted sum of the box, and the noise of that sum
         """
-        # The centre of the stamp, where the nucleus and the flare are
+        # The center of the stamp, where the nucleus and the flare are
         image = np.asarray(image, float)
         ny, nx = image.shape
         cy, cx = ny // 2, nx // 2

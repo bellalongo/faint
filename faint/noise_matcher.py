@@ -31,7 +31,7 @@ class NoiseMatcher(object):
             0. Depth (degrade): in raw flux units, white Gaussian noise is added to the less noisy
                stamp of each pair until both have the same background sigma. Otherwise the deeper
                template shows faint background sources that the science image hides.
-            1. Each stamp is normalized by its own background (median and robust sigma, centre
+            1. Each stamp is normalized by its own background (median and robust sigma, center
                and bright pixels left out) and the radially averaged noise power spectrum of every
                stamp type is measured (median over all stamps of that type).
             2. The larger of the two spectra is the target. Gaussian noise with the spectrum
@@ -162,7 +162,7 @@ class NoiseMatcher(object):
             Returns:
                 ndarray: Boolean mask, True for a background pixel
         """
-        # The centre of the stamp, where the nucleus and the flare are
+        # The center of the stamp, where the nucleus and the flare are
         image = np.asarray(image, dtype=float)
         ny, nx = image.shape
         cy, cx = ny // 2, nx // 2
@@ -229,7 +229,7 @@ class NoiseMatcher(object):
         """
             Measures the radially averaged noise power spectrum of the background from the MASKED
             AUTOCORRELATION (pairs of background pixels only, corrected for the number of pairs at
-            each lag), so the hole left by the masked centre does not leak power between
+            each lag), so the hole left by the masked center does not leak power between
             frequencies. White unit-variance noise gives about 1 in every bin.
             Arguments:
                 x (ndarray): The normalized stamp
@@ -317,7 +317,7 @@ class NoiseMatcher(object):
         if box.sum() <= 0:
             return np.nan
 
-        # Distance of every pixel from the centre, and the light-weighted mean square distance
+        # Distance of every pixel from the center, and the light-weighted mean square distance
         yy, xx = np.mgrid[-half:half + 1, -half:half + 1]
 
         return float(np.sqrt((box * (xx ** 2 + yy ** 2)).sum() / box.sum()))
@@ -341,11 +341,11 @@ class NoiseMatcher(object):
 
     def _bin_centers(self, n_bins=N_BINS):
         """
-            Gives the centre frequency of every bin of the radial power spectrum.
+            Gives the center frequency of every bin of the radial power spectrum.
             Arguments:
                 n_bins (int): Number of radial frequency bins
             Returns:
-                ndarray: Centre of every bin in cycles per pixel
+                ndarray: center of every bin in cycles per pixel
         """
         # Bin edges from zero to the highest frequency, and the middle of every bin
         edges = np.linspace(0.0, 0.5 * np.sqrt(2), n_bins + 1)
