@@ -1,4 +1,9 @@
-matplotlib
-pandas
+numpy
 scipy
-pytorch
+pandas
+astropy
+scikit-learn
+matplotlib
+tqdm
+alerce
+torch

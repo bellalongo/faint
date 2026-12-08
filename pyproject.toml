@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+# Tells pip how to build the package before it looks at the project's own dependencies:
+# "to build this package, you first need setuptools."
+
+[project]
+name = "faint"
+version = "0.1.0"
+description = "Injection-trained CNNs for finding faint nuclear flares in ZTF alert stamps"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Bella Longo", email = "bellalongo.mail@gmail.com" }
+]
+dependencies = [
+  "numpy",
+  "scipy",
+  "pandas",
+  "astropy",
+  "scikit-learn",   # GroupKFold, the split by host
+  "matplotlib",
+  "tqdm",
+  "alerce",         # ALeRCE client that downloads the stamps
+  "torch",          # the CNN
+] # What the code needs to run; pip installs these automatically.
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7.0",
+] # Only installed with: pip install -e ".[dev]"
+
+[project.urls]
+Homepage = "https://github.com/bellalongo/faint"
+
+[tool.setuptools.packages.find]
+include = ["faint*"] # Flat layout (no src/ folder): install only the faint package, not docs/, plots/, data/ or presentation/
