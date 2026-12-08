@@ -323,7 +323,7 @@ The CNN has three blocks of a 3x3 convolution, ReLU and 2x2 max-pool (16, 32 and
 
 ## AI Disclosure
 
-Claude Code helped me write some of the code in this repository. The data preparation code (target selection, stamp download, noise matching and the stamp tables) was written by adapting my past scripts to this project with Claude. Claude Code also helped debug the injection and baseline code and converted the scripts into the classes in `faint/`. Claude Code wrote the documentation and this README.The project question, design decisions, CNN code, specifications, and interpretation of the results are my own.
+Claude Code helped me write some of the code in this repository. The data preparation code (target selection, stamp download, noise matching and the stamp tables) was written by adapting my past scripts to this project with Claude. Claude Code also helped debug the injection and baseline code and converted the scripts into the classes in `faint/`. Claude Code wrote the documentation and this README. The project question, design decisions, CNN code, scripts, and interpretation of the results are my own.
 
 ## References
 
