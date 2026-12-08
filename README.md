@@ -323,7 +323,7 @@ The CNN has three blocks of a 3x3 convolution, ReLU and 2x2 max-pool (16, 32 and
 
 ## AI Disclosure
 
-Claude Code (Anthropic) helped me write the code in this repository. The data preparation code (target selection, stamp download, noise matching and the stamp tables) was written with Claude Code, with a good chunk adapted from my own earlier research code. Claude Code also helped write and debug the injection, CNN and baseline code and converted the scripts into the classes in `faint/`. Claude Code wrote the documentation and this README. The CNN follows the course notebooks (lec13 and lec14), and the class structure and configuration follow my [spec2flux](https://github.com/bellalongo/spec2flux) package. The project question, design decisions and interpretation of the results are my own.
+Claude Code helped me write some of the code in this repository. The data preparation code (target selection, stamp download, noise matching and the stamp tables) was written by adapting my past scripts to this project with Claude. Claude Code also helped debug the injection and baseline code and converted the scripts into the classes in `faint/`. Claude Code wrote the documentation and this README.The project question, design decisions, CNN code, specifications, and interpretation of the results are my own.
 
 ## References
 
