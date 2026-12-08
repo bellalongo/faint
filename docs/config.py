@@ -128,14 +128,3 @@ CNN_CONFIG = {
     'batch_size': 64,
     'p_drop': 0.0
 }
-
-"""
-    Configuration settings for the shortcut check (ShortcutCheck)
-
-        match: True to noise match the stamps first (False checks the raw stamps)
-        plot_file: PNG of the check ('' = no figure)
-"""
-SHORTCUT_CONFIG = {
-    'match': True,
-    'plot_file': 'shortcut_check.png'
-}

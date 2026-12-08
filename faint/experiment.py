@@ -8,7 +8,6 @@ from .baselines import Baselines
 from .cnn import StampCNN, fit, logits_of
 from .noise_matcher import NoiseMatcher
 from .psf_injector import PSFInjector
-from .shortcut_check import ShortcutCheck
 from .stamp_data import R_BAND_CODES, StampData
 
 # ------------------------------
@@ -409,10 +408,10 @@ class InjectionExperiment(object):
 
         # Threshold at 10% false positives on the held-out templates, and the AUC of the injected and of the real stamps
         threshold = np.quantile(score[template], 1 - FALSE_POSITIVE_RATE)
-        auc_injected = ShortcutCheck.auc_score(np.r_[score[template], score[injected]],
-                                               np.r_[np.zeros(template.sum()), np.ones(injected.sum())])
-        auc_real = ShortcutCheck.auc_score(np.r_[score[template], score[real]],
-                                           np.r_[np.zeros(template.sum()), np.ones(real.sum())])
+        auc_injected = PSFInjector.auc_score(np.r_[score[template], score[injected]],
+                                             np.r_[np.zeros(template.sum()), np.ones(injected.sum())])
+        auc_real = PSFInjector.auc_score(np.r_[score[template], score[real]],
+                                         np.r_[np.zeros(template.sum()), np.ones(real.sum())])
         self.results.update(auc_inj=auc_injected, auc_real=auc_real, thr=threshold)
 
         # Recall of the injected sources by magnitude, and the magnitude of 50% recall
@@ -550,10 +549,10 @@ class InjectionExperiment(object):
             hit_injected, hit_real = score[injected] > threshold, score[real] > threshold
 
             # AUC of the injected and of the real stamps against the templates
-            auc_injected = ShortcutCheck.auc_score(np.r_[score[template], score[injected]],
-                                                   np.r_[np.zeros(template.sum()), np.ones(injected.sum())])
-            auc_real = ShortcutCheck.auc_score(np.r_[score[template], score[real]],
-                                               np.r_[np.zeros(template.sum()), np.ones(real.sum())])
+            auc_injected = PSFInjector.auc_score(np.r_[score[template], score[injected]],
+                                                 np.r_[np.zeros(template.sum()), np.ones(injected.sum())])
+            auc_real = PSFInjector.auc_score(np.r_[score[template], score[real]],
+                                             np.r_[np.zeros(template.sum()), np.ones(real.sum())])
 
             # Recall in the magnitude bins of the CNN, and in its S/N bins for the real flares and the injected sources
             measured[name] = dict(

@@ -26,7 +26,7 @@ class NoiseMatcher(object):
         classifier cannot separate them from the background texture and the nucleus keeps the
         same brightness scale in both. Science and template stamps differ in noise level and in
         how correlated neighbouring pixels are (the template is a resampled deep coadd), and that
-        alone separates them perfectly (see ShortcutCheck).
+        alone separates them perfectly (AUC 1.00 in the shortcut check on the real stamps).
         Method: noise is ADDED, never filtered.
             0. Depth (degrade): in raw flux units, white Gaussian noise is added to the less noisy
                stamp of each pair until both have the same background sigma. Otherwise the deeper

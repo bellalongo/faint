@@ -6,7 +6,6 @@ from scipy.ndimage import shift as nd_shift
 from scipy.optimize import curve_fit
 
 from .noise_matcher import NoiseMatcher
-from .shortcut_check import ShortcutCheck
 from .stamp_data import StampData
 
 # ------------------------------
@@ -25,7 +24,7 @@ BOX_NOISE_FACTOR = 5.0  # Square root of the 25 pixels of the 5x5 box, the noise
 OVERSAMPLE = 5  # Sub-pixels per pixel side when a Moffat profile is integrated over pixels
 FIT_OVERSAMPLE = 3  # The same, but while the Moffat profile is fitted (faster)
 FIT_MAX_EVAL = 4000  # Most function evaluations of the Moffat fit
-FIT_center_RANGE = 3  # The fitted center may move this many pixels from the middle of the stack
+FIT_CENTER_RANGE = 3  # The fitted center may move this many pixels from the middle of the stack
 ALPHA_RANGE = (0.5, 8.0)  # Allowed range of the Moffat width alpha in pixels
 BETA_RANGE = (1.2, 10.0)  # Allowed range of the Moffat slope beta
 WIDTH_FACTOR_RANGE = (0.7, 1.6)  # An injected source is never narrower or wider than this factor times the stack width
@@ -124,6 +123,33 @@ class PSFInjector(object):
     # ------------------------------
     # Public Functions
     # ------------------------------
+    @staticmethod
+    def auc_score(score, label):
+        """
+            Computes the rank-based AUC: the chance that a stamp of class 1 scores higher than a
+            stamp of class 0. Pairs with a NaN score are left out. It is used here to compare the
+            widths of injected and real flares, and by InjectionExperiment for every AUC.
+            Arguments:
+                score (array-like): The score of every stamp
+                label (array-like): The class of every stamp, 1 or 0
+            Returns:
+                float: The AUC, or NaN if one of the classes is empty
+        """
+        # Only stamps with a finite score count
+        score, label = np.asarray(score, float), np.asarray(label, int)
+        finite = np.isfinite(score)
+        score, label = score[finite], label[finite]
+
+        # Number of stamps of each class, AUC is not defined if one is empty
+        n1, n0 = int(label.sum()), int((1 - label).sum())
+        if n1 == 0 or n0 == 0:
+            return np.nan
+
+        # Mann-Whitney form of the AUC from the ranks of the scores
+        ranks = pd.Series(score).rank().to_numpy()
+
+        return float((ranks[label == 1].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
+
     @staticmethod
     def box_sum(image, half=BOX_HALF):
         """
@@ -485,8 +511,8 @@ class PSFInjector(object):
 
         # AUC of the width, injected against real science (0.5 means the widths are the same)
         finite_injected, finite_real = np.isfinite(width_injected), np.isfinite(width_real)
-        auc_width = ShortcutCheck.auc_score(np.r_[width_injected[finite_injected], width_real[finite_real]],
-                                            np.r_[np.zeros(finite_injected.sum()), np.ones(finite_real.sum())])
+        auc_width = self.auc_score(np.r_[width_injected[finite_injected], width_real[finite_real]],
+                                   np.r_[np.zeros(finite_injected.sum()), np.ones(finite_real.sum())])
 
         # Keep the numbers
         self.validation = dict(real_gain=float(np.median(real_gain)), inj_gain=float(np.median(injected_gain)),
@@ -641,8 +667,8 @@ class PSFInjector(object):
 
         # Starting values and bounds of amplitude, x, y, alpha, beta
         p0 = [max(stack.sum(), 1e-3), cx, cy, 2.0, 3.0]
-        lower = [0.0, cx - FIT_center_RANGE, cy - FIT_center_RANGE, ALPHA_RANGE[0], BETA_RANGE[0]]
-        upper = [np.inf, cx + FIT_center_RANGE, cy + FIT_center_RANGE, ALPHA_RANGE[1], BETA_RANGE[1]]
+        lower = [0.0, cx - FIT_CENTER_RANGE, cy - FIT_CENTER_RANGE, ALPHA_RANGE[0], BETA_RANGE[0]]
+        upper = [np.inf, cx + FIT_CENTER_RANGE, cy + FIT_CENTER_RANGE, ALPHA_RANGE[1], BETA_RANGE[1]]
         p, _ = curve_fit(model, None, stack.ravel(), p0=p0, bounds=(lower, upper), maxfev=FIT_MAX_EVAL)
 
         return dict(amp=p[0], alpha=p[3], beta=p[4])
