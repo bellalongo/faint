@@ -230,7 +230,7 @@ project/tdefinder/data
 project/tdefinder/data/alerce_stamps
 *.csv
 *.fits
-*.png
+# *.png
 *.jpg
 *.gif
 project/tdefinder/preprocessing.ipynb
